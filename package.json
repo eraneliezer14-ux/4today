@@ -1,0 +1,54 @@
+{
+  "name": "4today",
+  "productName": "4today",
+  "version": "1.0.0",
+  "description": "4today - רשימת משימות",
+  "main": "main.js",
+  "author": "4today",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node tests/run-tests.js",
+    "build": "node scripts/build.js",
+    "icons": "electron scripts/make-icon.js && electron scripts/make-splash.js"
+  },
+  "build": {
+    "appId": "app.fourtoday.todo",
+    "productName": "4today",
+    "files": [
+      "main.js",
+      "preload.js",
+      "app/**/*",
+      "build/icon.png"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "portable": {
+      "artifactName": "4today.exe"
+    },
+    "compression": "maximum",
+    "asar": true,
+    "electronLanguages": [
+      "he",
+      "en-US"
+    ]
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "playwright-core": "^1.66.0"
+  }
+}
