@@ -1,0 +1,174 @@
+/* 4today phone / browser version. Loaded only in the web build. */
+
+html.is-web { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
+html.is-web body {
+  height: 100vh; height: 100dvh;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  grid-template-rows: calc(52px + env(safe-area-inset-top, 0px)) 1fr;
+}
+html.is-web .titlebar {
+  -webkit-app-region: none;
+  padding: env(safe-area-inset-top, 0px) max(10px, env(safe-area-inset-right, 0px)) 0 max(10px, env(safe-area-inset-left, 0px));
+  gap: 6px;
+}
+html.is-web .toolbar { -webkit-app-region: none; }
+html.is-web .tool-btn { width: 42px; height: 40px; border-radius: 12px; }
+html.is-web .tool-btn svg { width: 22px; height: 22px; }
+html.is-web input, html.is-web .note-editor { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+
+/* No sticky hover effects on touch screens */
+@media (hover: none) {
+  .task:hover { transform: none; box-shadow: var(--shadow-sm); }
+  .task.selected:hover { box-shadow: 0 0 0 4px var(--accent-soft), var(--shadow-sm); }
+  .btn:hover:not(:disabled) { transform: none; }
+  .check:hover { transform: none; box-shadow: none; border-color: var(--circle); }
+  .task.done .check:hover { border-color: var(--success); box-shadow: 0 4px 12px rgba(34, 197, 94, 0.4); }
+  .icon-btn:hover, .input-tool:hover, .tool-btn:hover:not(:disabled) { transform: none; }
+}
+
+/* Touch: buttons on a task show when it is selected (tap it); the drag handle is always there */
+html.is-touch .row-actions > .icon-btn:not(.has-value) { display: none; }
+html.is-touch .task.selected .row-actions > .icon-btn { display: grid; opacity: 1; }
+html.is-touch .task.selected .row-actions > .row-time.has-value { display: inline-flex; }
+html.is-touch .row-actions > .icon-btn.has-value { opacity: 1; }
+/* A selected task opens a strip of buttons under its name, so the name keeps its full width */
+html.is-touch .task { flex-wrap: wrap; }
+html.is-touch .task.selected .row-actions {
+  order: 10; flex-basis: 100%; justify-content: flex-start; gap: 8px;
+  margin-top: 6px; padding: 8px 0 2px; padding-inline-start: 44px;
+  border-top: 1px dashed var(--border);
+  animation: stripIn 0.25s var(--ease);
+}
+html.is-touch .task.selected .row-actions > .icon-btn { background: var(--surface-2); }
+html.is-touch .task.selected .row-actions > .icon-btn.has-value { background: var(--accent-soft); }
+@keyframes stripIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+html.is-touch .icon-btn { width: 40px; height: 40px; }
+html.is-touch .row-time.has-value { width: auto; padding: 0 10px 0 9px; }
+html.is-touch .view { scrollbar-gutter: auto; }
+html.is-touch .view::-webkit-scrollbar { width: 0; height: 0; }
+html.is-touch .grip {
+  display: grid; place-items: center; opacity: 0.45;
+  width: 30px; height: 44px; margin-inline-end: -6px;
+  touch-action: none;
+}
+html.is-touch .grip svg { width: 20px; height: 20px; }
+html.is-touch .task-list { -webkit-user-select: none; user-select: none; }
+
+/* ---------------- Phone layout ---------------- */
+@media (max-width: 760px) {
+  html.is-web #btn-menu { display: grid; }
+  html.is-web .toolbar-sep { display: none; }
+
+  html.is-web .shell { padding-right: 0; z-index: auto; }
+  html.is-web .side-toggle { display: none; }
+  html.is-web .side-top { padding: 2px 8px 6px; }
+  html.is-web .sidebar,
+  html.is-web .sidebar:not(.collapsed) {
+    position: fixed; top: 0; bottom: 0; right: 0; left: auto; z-index: 81;
+    width: min(310px, 84vw); margin: 0;
+    padding: calc(14px + env(safe-area-inset-top, 0px)) 12px calc(14px + env(safe-area-inset-bottom, 0px));
+    border-radius: 24px 0 0 24px; border-right: 0;
+    background: var(--surface);
+    box-shadow: var(--shadow-lg);
+    transform: translateX(110%);
+    transition: transform 0.35s var(--ease);
+  }
+  html.is-web body.drawer-open .sidebar { transform: none; }
+  html.is-web .drawer-backdrop {
+    display: block; position: fixed; inset: 0; z-index: 80;
+    background: rgba(12, 15, 28, 0.42); backdrop-filter: blur(2px);
+    opacity: 0; pointer-events: none; transition: opacity 0.3s;
+  }
+  html.is-web body.drawer-open .drawer-backdrop { opacity: 1; pointer-events: auto; }
+  html.is-web .side-item { min-height: 46px; }
+  html.is-web .side-home { height: 48px; }
+
+  html.is-web .content { padding: 2px max(12px, env(safe-area-inset-right, 0px)) 0 max(12px, env(safe-area-inset-left, 0px)); }
+  html.is-web .hero { padding: 12px 14px; gap: 10px; border-radius: 20px; margin-bottom: 10px; }
+  html.is-web .brand { gap: 10px; }
+  html.is-web .brand-logo { width: 42px; height: 42px; }
+  html.is-web .app-name { font-size: 24px; }
+  html.is-web .today { font-size: 13px; margin-top: 1px; }
+  html.is-web .progress-block { min-width: 100%; max-width: none; }
+  html.is-web .progress-top { margin-bottom: 6px; }
+  html.is-web .progress { height: 10px; }
+  /* Inside a task or a note the big header steps aside to leave room */
+  html.is-web body[data-view='task'] .hero,
+  html.is-web body[data-view='note'] .hero { display: none; }
+
+  html.is-web .view { padding: 0 2px calc(120px + env(safe-area-inset-bottom, 0px)); }
+  html.is-web .view-head { padding: 6px 2px 10px; }
+  html.is-web .view-title, html.is-web .title-input { font-size: 26px; }
+  html.is-web .view.is-note .view-title { font-size: 24px; }
+  html.is-web .composer { padding: 10px; border-radius: 20px; margin-bottom: 14px; }
+  html.is-web .input-row { padding: 0 12px; gap: 6px; }
+  html.is-web .input-dot { width: 20px; height: 20px; }
+  html.is-web .new-input { height: 50px; font-size: 17px; }
+  html.is-web .input-tool { min-width: 40px; height: 40px; padding: 0 7px; }
+  html.is-web .actions { gap: 6px; flex-wrap: nowrap; margin-top: 8px; }
+  html.is-web .btn { height: 46px; padding: 0 14px; border-radius: 14px; }
+  html.is-web .btn-ghost { width: 46px; padding: 0; }
+  html.is-web .btn-ghost span { display: none; }
+
+  html.is-web .task-list { gap: 8px; }
+  html.is-web .task { min-height: 62px; gap: 10px; padding: 8px 10px 8px 4px; border-radius: 16px; }
+  html.is-web .task-text { font-size: 16.5px; }
+  html.is-web .sub-progress { padding: 3px 8px; font-size: 12px; }
+  html.is-web .sub-bar { width: 24px; }
+
+  html.is-web .note-toolbar {
+    flex-wrap: nowrap; overflow-x: auto; gap: 8px; padding: 8px 10px;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  html.is-web .note-toolbar::-webkit-scrollbar { display: none; }
+  html.is-web .nt-group { flex-shrink: 0; }
+  html.is-web .nt-btn { height: 40px; min-width: 40px; }
+  html.is-web .note-editor { min-height: max(260px, calc(100dvh - 300px)); padding: 18px 16px 30px; }
+  html.is-web .note-card { border-radius: 20px; }
+
+  html.is-web .toast { bottom: calc(18px + env(safe-area-inset-bottom, 0px)); max-width: calc(100vw - 24px); }
+  html.is-web .toast-text { white-space: normal; }
+  html.is-web .tslot, html.is-web .tcolon { font-size: 52px; }
+  html.is-web .tslot { width: 40px; }
+  html.is-web .modal-actions .btn { padding: 0 10px; }
+  html.is-web .empty { padding-top: 20px; }
+  html.is-web .empty-art { width: 160px; height: 140px; }
+}
+
+/* ---------------- "Install the app" card ---------------- */
+.install-sheet {
+  position: fixed; inset: 0; z-index: 95;
+  display: flex; align-items: flex-end; justify-content: center;
+  background: rgba(12, 15, 28, 0.45); backdrop-filter: blur(3px);
+  opacity: 0; transition: opacity 0.3s;
+}
+.install-sheet.show { opacity: 1; }
+.install-card {
+  width: min(480px, 100vw);
+  background: var(--surface); color: var(--text);
+  border-radius: 28px 28px 0 0;
+  padding: 22px 20px calc(20px + env(safe-area-inset-bottom, 0px));
+  box-shadow: var(--shadow-lg); text-align: center;
+  transform: translateY(100%); transition: transform 0.4s var(--spring);
+}
+.install-sheet.show .install-card { transform: none; }
+.install-logo { width: 64px; height: 64px; margin: 0 auto 8px; display: block; filter: drop-shadow(0 8px 18px rgba(34, 197, 94, 0.4)); }
+.install-card h3 { margin: 0 0 6px; font-size: 21px; }
+.install-sub { margin: 0 0 14px; color: var(--muted); font-size: 15px; }
+.install-steps { list-style: none; margin: 0 0 12px; padding: 0; text-align: right; display: flex; flex-direction: column; gap: 8px; }
+.install-steps li {
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px 12px; border-radius: 16px; background: var(--surface-2); font-size: 15.5px; line-height: 1.4;
+}
+.step-ico {
+  width: 36px; height: 36px; flex-shrink: 0; border-radius: 11px; display: grid; place-items: center;
+  background: var(--accent-soft); color: var(--accent); font-weight: 800; font-size: 20px;
+}
+.step-ico svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.step-num { background: var(--success-soft); color: var(--success-2); }
+.install-note { margin: 0 0 14px; font-size: 13.5px; color: var(--muted); background: var(--accent-soft); padding: 8px 12px; border-radius: 12px; }
+.install-actions { display: flex; gap: 10px; }
+.install-actions .btn { flex: 1; }
+.install-actions .btn[hidden] { display: none; }

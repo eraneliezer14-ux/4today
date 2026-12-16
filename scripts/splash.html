@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<style>
+  @font-face { font-family: 'Rubik'; src: url('../app/fonts/Rubik.ttf'); font-weight: 300 900; }
+  body { margin: 0; }
+</style>
+</head>
+<body>
+<canvas id="c" width="480" height="300"></canvas>
+<script>
+  window.drawSplash = async function () {
+    await document.fonts.load('800 52px Rubik');
+    await document.fonts.load('500 19px Rubik', 'רגע');
+    const c = document.getElementById('c');
+    const x = c.getContext('2d');
+    const g = x.createLinearGradient(0, 0, 480, 300);
+    g.addColorStop(0, '#7a6bff');
+    g.addColorStop(1, '#5b4ae8');
+    x.fillStyle = g;
+    x.fillRect(0, 0, 480, 300);
+    // soft glows
+    const glow = (cx, cy, r, col) => {
+      const rg = x.createRadialGradient(cx, cy, 0, cx, cy, r);
+      rg.addColorStop(0, col); rg.addColorStop(1, 'rgba(0,0,0,0)');
+      x.fillStyle = rg; x.fillRect(0, 0, 480, 300);
+    };
+    glow(90, 260, 220, 'rgba(34,197,94,0.45)');
+    glow(430, 30, 180, 'rgba(255,255,255,0.18)');
+    const img = new Image();
+    img.src = '../app/icon.svg';
+    await img.decode();
+    x.save();
+    x.shadowColor = 'rgba(0,0,0,0.28)'; x.shadowBlur = 24; x.shadowOffsetY = 8;
+    x.drawImage(img, 240 - 48, 46, 96, 96);
+    x.restore();
+    x.fillStyle = '#ffffff';
+    x.textAlign = 'center';
+    x.font = '800 52px Rubik';
+    x.fillText('4today', 240, 200);
+    x.font = '500 19px Rubik';
+    x.fillStyle = 'rgba(255,255,255,0.88)';
+    x.direction = 'rtl';
+    x.fillText('רגע אחד, מכינים הכל…', 240, 244);
+    return Array.from(x.getImageData(0, 0, 480, 300).data);
+  };
+</script>
+</body>
+</html>

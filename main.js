@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, nativeTheme, screen, Menu, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, nativeTheme, screen, Menu, shell, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -13,6 +13,8 @@ const THEMES = {
   dark: { bg: '#10131f', symbol: '#d7dcef' },
 };
 const TITLEBAR_HEIGHT = 44;
+// Tests only: open on the non-main screen and never take focus from what the person is doing.
+const TEST_SCREEN = process.env.FOURTODAY_TEST_SCREEN === 'secondary';
 
 let win = null;
 
@@ -64,6 +66,12 @@ function themeOf(data) {
 function restoreBounds() {
   const saved = readJSON(windowFile());
   const defaults = { width: 1120, height: 780 };
+  if ((!saved || !saved.bounds) && TEST_SCREEN) {
+    const primary = screen.getPrimaryDisplay();
+    const d = screen.getAllDisplays().find((x) => x.id !== primary.id) || primary;
+    const a = d.workArea;
+    return { bounds: { ...defaults, x: a.x + Math.round((a.width - 1120) / 2), y: a.y + Math.round((a.height - 780) / 2) }, maximized: false };
+  }
   if (!saved || !saved.bounds) return { bounds: defaults, maximized: false };
   const b = saved.bounds;
   const visible = screen.getAllDisplays().some((d) => {
@@ -111,8 +119,8 @@ function createWindow() {
     },
   });
 
-  if (maximized) win.maximize();
-  win.once('ready-to-show', () => win.show());
+  if (maximized && !TEST_SCREEN) win.maximize();
+  win.once('ready-to-show', () => (TEST_SCREEN ? win.showInactive() : win.show()));
 
   // Mouse back / forward buttons (Windows app commands).
   win.on('app-command', (_e, cmd) => {
@@ -128,6 +136,7 @@ function createWindow() {
   win.on('unmaximize', queueBounds);
   win.on('close', saveBounds);
   win.on('closed', () => { win = null; });
+  win.on('focus', () => win.flashFrame(false));
 
   // The app never leaves its own page.
   win.webContents.on('will-navigate', (e) => e.preventDefault());
@@ -152,6 +161,38 @@ ipcMain.on('save-data-sync', (e, text) => {
   try { writeJSON(dataFile(), text); e.returnValue = true; } catch (err) { e.returnValue = false; }
 });
 
+// Reminder when a task's time arrives: a normal Windows notification at the bottom of the screen.
+const liveNotes = new Set();
+ipcMain.on('notify', (_e, n) => {
+  if (!win || !n) return;
+  const send = (ch, v) => { if (win && !win.isDestroyed()) win.webContents.send(ch, v); };
+  // Automated tests only record the reminder, so nothing pops up on the person's screen.
+  if (TEST_SCREEN && process.env.FOURTODAY_TEST_NOTIFY !== 'real') { send('notify-result', { id: n.id, ok: true, test: true }); return; }
+  if (!Notification.isSupported()) { send('notify-result', { id: n.id, ok: false, error: 'not supported' }); return; }
+  const note = new Notification({
+    title: String(n.title || '4today'),
+    body: String(n.body || ''),
+    icon: path.join(__dirname, 'build', 'icon.png'),
+    silent: !!n.silent,
+  });
+  liveNotes.add(note);
+  note.on('show', () => {
+    send('notify-result', { id: n.id, ok: true });
+    if (process.env.FOURTODAY_TEST_NOTIFY === 'real') setTimeout(() => note.close(), 400);
+  });
+  note.on('failed', (_ev, err) => { send('notify-result', { id: n.id, ok: false, error: String(err) }); liveNotes.delete(note); });
+  note.on('close', () => liveNotes.delete(note));
+  note.on('click', () => {
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+    send('open-item', n.id);
+  });
+  note.show();
+  if (!win.isFocused()) win.flashFrame(true);
+});
+
 ipcMain.on('set-theme', (_e, theme) => {
   if (!win || !THEMES[theme]) return;
   try {
@@ -171,6 +212,7 @@ if (!gotLock) {
     win.focus();
   });
   Menu.setApplicationMenu(null);
+  if (process.platform === 'win32') app.setAppUserModelId('4today');
   app.whenReady().then(createWindow);
   app.on('window-all-closed', () => app.quit());
 }
