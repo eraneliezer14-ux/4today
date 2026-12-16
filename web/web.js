@@ -9,6 +9,10 @@
   const ua = navigator.userAgent;
   const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const isAndroid = /Android/i.test(ua);
+  // Browsers built into other apps (Google app, Instagram, Facebook, TikTok...) cannot add to the home screen.
+  const isGoogleApp = /\bGSA\//.test(ua);
+  const isInApp = isGoogleApp || /FBAN|FBAV|FB_IAB|Instagram|Snapchat|TikTok|musical_ly|BytedanceWebview|LinkedInApp|Line\/|Twitter|WhatsApp|; wv\)/i.test(ua);
+  const isIOSOtherBrowser = isIOS && /CriOS|EdgiOS|FxiOS|OPiOS/.test(ua);
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   if (standalone) root.classList.add('is-standalone');
   if (isIOS) root.classList.add('is-ios');
@@ -86,14 +90,33 @@
     wrap.className = 'install-sheet';
     wrap.id = 'install-sheet';
     let steps;
-    if (isIOS) {
+    const COPY_ICON = '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>';
+    const browserName = isIOS ? 'ספארי' : 'כרום';
+    if (isInApp) {
+      steps = `
+        <p class="install-warn">${isGoogleApp ? 'הדף פתוח עכשיו בתוך אפליקציית Google' : 'הדף פתוח עכשיו בתוך אפליקציה אחרת'}, ומשם אי אפשר להוסיף למסך הבית. צריך לפתוח אותו ב${browserName}.</p>
+        <ol class="install-steps">
+          <li><span class="step-ico">${COPY_ICON}</span><span>מעתיקים את הקישור <button class="btn btn-primary install-copy" id="install-copy" type="button">העתקת הקישור</button></span></li>
+          <li><span class="step-ico step-num">2</span><span>פותחים את <b>${browserName}</b>, מדביקים בשורת הכתובת ונכנסים</span></li>
+          <li><span class="step-ico">${SHARE_ICON}</span><span>${isIOS ? 'שם לוחצים <b>שיתוף</b> ← <b>"הוספה למסך הבית"</b>' : 'שם פותחים את התפריט ⋮ ← <b>"התקנת אפליקציה"</b>'}</span></li>
+        </ol>
+        <p class="install-link" dir="ltr">${location.href.split('?')[0]}</p>`;
+    } else if (isIOSOtherBrowser) {
+      steps = `
+        <ol class="install-steps">
+          <li><span class="step-ico">${SHARE_ICON}</span><span>לוחצים על כפתור <b>השיתוף</b> שליד שורת הכתובת</span></li>
+          <li><span class="step-ico">${PLUS_ICON}</span><span>בוחרים <b>"הוספה למסך הבית"</b> (אולי צריך לגלול למטה)</span></li>
+          <li><span class="step-ico step-num">✓</span><span>לוחצים <b>"הוסף"</b>, ופותחים את 4today מהאייקון במסך הבית</span></li>
+        </ol>
+        <p class="install-note">לא מוצאים? פותחים את הקישור ב<b>ספארי</b> ושם לוחצים שיתוף ← "הוספה למסך הבית".</p>`;
+    } else if (isIOS) {
       steps = `
         <ol class="install-steps">
           <li><span class="step-ico">${SHARE_ICON}</span><span>לוחצים על כפתור <b>השיתוף</b> בדפדפן (אם לא רואים אותו, לוחצים קודם על <b>⋯</b>)</span></li>
           <li><span class="step-ico">${PLUS_ICON}</span><span>בוחרים <b>"הוספה למסך הבית"</b> (אולי צריך לגלול למטה)</span></li>
           <li><span class="step-ico step-num">✓</span><span>לוחצים <b>"הוסף"</b>, ופותחים את 4today מהאייקון במסך הבית</span></li>
         </ol>
-        <p class="install-note">חשוב להתקין לפני שמתחילים: באייפון, הרשימה בדפדפן והרשימה באפליקציה שמורות בנפרד.</p>`;
+        <p class="install-note">אין "הוספה למסך הבית"? כנראה הדף נפתח מתוך אפליקציה אחרת: פותחים אותו ב<b>ספארי</b> עצמו (סמל המצפן) ומנסים שוב. חשוב להתקין לפני שמתחילים, כי באייפון הרשימה בדפדפן והרשימה באפליקציה שמורות בנפרד.</p>`;
     } else {
       steps = `
         <ol class="install-steps">
@@ -121,6 +144,28 @@
     };
     wrap.addEventListener('click', (e) => { if (e.target === wrap) close(); });
     wrap.querySelector('#install-later').addEventListener('click', close);
+    const copyBtn = wrap.querySelector('#install-copy');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', async () => {
+        const link = location.href.split('?')[0];
+        let ok = false;
+        try { await navigator.clipboard.writeText(link); ok = true; } catch (_) { /* try the old way */ }
+        if (!ok) {
+          const t = document.createElement('textarea');
+          t.value = link;
+          t.setAttribute('readonly', '');
+          t.style.position = 'fixed';
+          t.style.opacity = '0';
+          document.body.appendChild(t);
+          t.select();
+          t.setSelectionRange(0, link.length);
+          try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+          t.remove();
+        }
+        copyBtn.textContent = ok ? 'הקישור הועתק ✓' : 'מעתיקים את הכתובת למטה';
+        copyBtn.classList.toggle('copied', ok);
+      });
+    }
     wrap.querySelector('#install-go').addEventListener('click', async () => {
       if (!deferredPrompt) return;
       deferredPrompt.prompt();
@@ -142,5 +187,5 @@
     try { if (window.Sounds && window.Sounds.unlock) window.Sounds.unlock(); } catch (_) { /* ignore */ }
   }, true);
 
-  window.__4todayWeb = { isIOS, isAndroid, standalone, showInstall: buildInstallCard };
+  window.__4todayWeb = { isIOS, isAndroid, isInApp, isGoogleApp, isIOSOtherBrowser, standalone, showInstall: buildInstallCard };
 })();

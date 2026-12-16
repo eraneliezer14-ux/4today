@@ -95,6 +95,7 @@ async function suite(label, browserType, device, extra) {
   await sleep(200);
   check('tapping another task adds it to the selection', (await page.evaluate(() => window.__4today.selection())).length === 2);
   await page.screenshot({ path: path.join(SHOTS, `${tag}-03-selected.png`) });
+  await sleep(500); // two quick taps on the same task would be a double-tap
   await page.tap(`${row('להתקשר לסבתא')} .task-text`);
   await sleep(200);
   check('tapping a selected task removes it from the selection', (await page.evaluate(() => window.__4today.selection())).length === 1);
@@ -236,11 +237,49 @@ async function suite(label, browserType, device, extra) {
   await browser.close();
 }
 
+// The install card must give the right steps in each browser.
+async function installVariants() {
+  console.log('\n=== Install card in different browsers ===');
+  const check = (name, cond, info) => {
+    if (cond) { passed++; console.log('  ✔ ' + name); }
+    else { failed++; failures.push('install: ' + name); console.log('  ✘ ' + name + (info !== undefined ? '  → ' + JSON.stringify(info) : '')); }
+  };
+  const URL0 = `http://localhost:${server.address().port}/4today/`;
+  const iosBase = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)';
+  const cases = [
+    { name: 'iPhone, Google app', bt: webkit, dev: devices['iPhone 15'], ua: iosBase + ' GSA/350.0.698229154 Mobile/15E148 Safari/604.1', expect: 'inapp', want: 'אפליקציית Google' },
+    { name: 'iPhone, Chrome', bt: webkit, dev: devices['iPhone 15'], ua: iosBase + ' CriOS/131.0.6778.73 Mobile/15E148 Safari/604.1', expect: 'other', want: 'ליד שורת הכתובת' },
+    { name: 'iPhone, Safari', bt: webkit, dev: devices['iPhone 15'], ua: null, expect: 'safari', want: 'סמל המצפן' },
+    { name: 'Android, Instagram', bt: chromium, dev: devices['Pixel 7'], ua: 'Mozilla/5.0 (Linux; Android 14; Pixel 7 Build/AP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36 Instagram 350.0.0.0', expect: 'inapp', want: 'בכרום' },
+  ];
+  for (const c of cases) {
+    const browser = await c.bt.launch();
+    const context = await browser.newContext({ ...c.dev, ...(c.ua ? { userAgent: c.ua } : {}) });
+    const page = await context.newPage();
+    await page.goto(URL0);
+    await page.waitForSelector('#install-sheet', { timeout: 8000 }).catch(() => {});
+    const text = (await page.textContent('#install-sheet').catch(() => '')) || '';
+    check(`${c.name}: right steps shown`, text.includes(c.want), text.slice(0, 120));
+    if (c.expect === 'inapp') {
+      check(`${c.name}: says to open in another browser`, text.includes('אי אפשר להוסיף למסך הבית'));
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('.install-card')).transform === 'none', null, { timeout: 5000 }).catch(() => {});
+      await page.tap('#install-copy');
+      await page.waitForTimeout(400);
+      const label = await page.textContent('#install-copy');
+      check(`${c.name}: copy-link button answers`, label === 'הקישור הועתק ✓' || label === 'מעתיקים את הכתובת למטה', label);
+      check(`${c.name}: the link is written out too`, (await page.textContent('.install-link')) === URL0);
+      await page.screenshot({ path: path.join(SHOTS, `install-${c.name.replace(/\W+/g, '-')}.png`) });
+    }
+    await browser.close();
+  }
+}
+
 (async () => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   try {
     await suite('iPhone 15 (Safari engine)', webkit, devices['iPhone 15'], { ios: true });
     await suite('Android Pixel 7 (Chrome)', chromium, devices['Pixel 7'], { offline: true });
+    await installVariants();
   } catch (err) {
     console.error('TEST CRASH', err.message.split('\n')[0]);
     failed++;

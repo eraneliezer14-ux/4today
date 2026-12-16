@@ -172,3 +172,11 @@ html.is-touch .task-list { -webkit-user-select: none; user-select: none; }
 .install-actions { display: flex; gap: 10px; }
 .install-actions .btn { flex: 1; }
 .install-actions .btn[hidden] { display: none; }
+
+.install-warn {
+  margin: 0 0 12px; padding: 10px 12px; border-radius: 14px; text-align: right;
+  background: rgba(255, 181, 71, 0.18); color: var(--text); font-size: 15px; line-height: 1.45;
+}
+.install-copy { height: 36px; padding: 0 14px; margin-inline-start: 6px; font-size: 14px; vertical-align: middle; }
+.install-card .install-copy.copied { background: var(--success) none; color: #fff; box-shadow: none; transition: none; }
+.install-link { margin: -4px 0 12px; font-size: 13px; color: var(--muted); user-select: all; -webkit-user-select: all; overflow-wrap: anywhere; }
