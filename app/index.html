@@ -2,7 +2,7 @@
 <html lang="he" dir="rtl">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; media-src 'self' data: blob:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src 'self' data: blob:">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>4today</title>
   <link rel="icon" href="icon.svg">
@@ -12,6 +12,9 @@
   <div class="bg-blobs" aria-hidden="true"><span></span><span></span><span></span></div>
 
   <div class="titlebar">
+    <button class="tool-btn" id="btn-menu" type="button" title="תפריט" aria-label="תפריט">
+      <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+    </button>
     <div class="titlebar-drag"></div>
     <div class="toolbar">
       <button class="tool-btn" id="btn-back" title="חזרה (Ctrl+Z)" aria-label="חזרה">
@@ -48,6 +51,8 @@
       <div class="side-heading">משימות</div>
       <ul class="side-list" id="side-list"></ul>
     </aside>
+
+    <div class="drawer-backdrop" id="drawer-backdrop"></div>
 
     <main class="content">
       <header class="hero">
@@ -94,6 +99,8 @@
           <div class="input-row">
             <span class="input-dot"></span>
             <input class="new-input" type="text" dir="rtl" maxlength="300" autocomplete="off">
+            <button class="input-tool btn-time" type="button" title="שעה" aria-label="שעה"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><bdi class="time-text"></bdi></button>
+            <button class="input-tool btn-note" type="button" title="הוספה עם הערות" aria-label="הוספה עם הערות"><svg viewBox="0 0 24 24"><path d="M6 3.5h8.5L19 8v11.5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z"/><path d="M14 3.5V8.5h5M8.5 12.5h7M8.5 16h5"/></svg></button>
           </div>
           <div class="actions">
             <button class="btn btn-primary btn-add" type="button">
@@ -145,6 +152,8 @@
         <span class="sub-progress" hidden><span class="sub-bar"><span class="sub-bar-fill"></span></span><bdi class="sub-count"></bdi></span>
       </div>
       <div class="row-actions">
+        <button class="icon-btn row-time" type="button" title="הוספת שעה" aria-label="שעה"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><bdi class="time-text"></bdi></button>
+        <button class="icon-btn row-note" type="button" title="הוספת הערות" aria-label="הערות"><svg viewBox="0 0 24 24"><path d="M6 3.5h8.5L19 8v11.5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z"/><path d="M14 3.5V8.5h5M8.5 12.5h7M8.5 16h5"/></svg></button>
         <button class="icon-btn row-edit" type="button" title="עריכה (F2)" aria-label="עריכה">
           <svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>
         </button>
@@ -155,6 +164,112 @@
       <span class="grip" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="7" r="1.4"/><circle cx="15" cy="7" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="17" r="1.4"/><circle cx="15" cy="17" r="1.4"/></svg></span>
     </li>
   </template>
+
+  <template id="note-template">
+    <section class="view is-note">
+      <div class="view-inner">
+        <div class="view-head">
+          <button class="crumb" type="button">
+            <svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+            <span class="crumb-label"></span>
+          </button>
+          <div class="title-row">
+            <span class="note-badge"><svg viewBox="0 0 24 24"><path d="M6 3.5h8.5L19 8v11.5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z"/><path d="M14 3.5V8.5h5M8.5 12.5h7M8.5 16h5"/></svg></span>
+            <h2 class="view-title" dir="auto"></h2>
+            <button class="input-tool note-time" type="button" title="שעה" aria-label="שעה"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><bdi class="time-text"></bdi></button>
+          </div>
+        </div>
+        <div class="note-card">
+          <div class="note-toolbar" role="toolbar" aria-label="עיצוב טקסט">
+            <div class="nt-group">
+              <button class="nt-btn nt-text" type="button" data-cmd="block" data-val="h1" title="כותרת">כותרת</button>
+              <button class="nt-btn nt-text" type="button" data-cmd="block" data-val="h2" title="כותרת משנה">כותרת משנה</button>
+              <button class="nt-btn nt-text" type="button" data-cmd="block" data-val="p" title="טקסט רגיל">רגיל</button>
+            </div>
+            <div class="nt-group">
+              <button class="nt-btn" type="button" data-cmd="bold" title="מודגש (Ctrl+B)"><b>B</b></button>
+              <button class="nt-btn" type="button" data-cmd="italic" title="נטוי (Ctrl+I)"><i>I</i></button>
+              <button class="nt-btn" type="button" data-cmd="underline" title="קו תחתון (Ctrl+U)"><u>U</u></button>
+              <button class="nt-btn" type="button" data-cmd="strikeThrough" title="קו חוצה"><s>S</s></button>
+            </div>
+            <div class="nt-group nt-sizes">
+              <button class="nt-btn" type="button" data-cmd="size" data-val="2" title="טקסט קטן"><span style="font-size:12px">א</span></button>
+              <button class="nt-btn" type="button" data-cmd="size" data-val="3" title="טקסט רגיל"><span style="font-size:16px">א</span></button>
+              <button class="nt-btn" type="button" data-cmd="size" data-val="5" title="טקסט גדול"><span style="font-size:21px">א</span></button>
+              <button class="nt-btn" type="button" data-cmd="size" data-val="6" title="טקסט ענק"><span style="font-size:26px">א</span></button>
+            </div>
+            <div class="nt-group nt-colors">
+              <button class="nt-btn nt-color" type="button" data-cmd="color" data-val="#ef4444" title="אדום"><span style="background:#ef4444"></span></button>
+              <button class="nt-btn nt-color" type="button" data-cmd="color" data-val="#f59e0b" title="כתום"><span style="background:#f59e0b"></span></button>
+              <button class="nt-btn nt-color" type="button" data-cmd="color" data-val="#22c55e" title="ירוק"><span style="background:#22c55e"></span></button>
+              <button class="nt-btn nt-color" type="button" data-cmd="color" data-val="#3b82f6" title="כחול"><span style="background:#3b82f6"></span></button>
+              <button class="nt-btn nt-color" type="button" data-cmd="color" data-val="#8b5cf6" title="סגול"><span style="background:#8b5cf6"></span></button>
+              <button class="nt-btn" type="button" data-cmd="highlight" data-val="rgba(250, 204, 21, 0.4)" title="מרקר">
+                <svg viewBox="0 0 24 24"><path d="M14.5 4.5l5 5-8 8H6.5v-5z"/><path d="M4 20.5h16" class="nt-marker-line"/></svg>
+              </button>
+            </div>
+            <div class="nt-group">
+              <button class="nt-btn" type="button" data-cmd="insertUnorderedList" title="רשימה">
+                <svg viewBox="0 0 24 24"><path d="M10 6.5h10M10 12h10M10 17.5h10"/><circle cx="5" cy="6.5" r="1.3" class="fill"/><circle cx="5" cy="12" r="1.3" class="fill"/><circle cx="5" cy="17.5" r="1.3" class="fill"/></svg>
+              </button>
+              <button class="nt-btn" type="button" data-cmd="insertOrderedList" title="רשימה ממוספרת">
+                <svg viewBox="0 0 24 24"><path d="M10 6.5h10M10 12h10M10 17.5h10"/><path d="M4 5l1.5-1V9M4 14.5a1.5 1.5 0 1 1 2.4 1.2L4 18.5h3"/></svg>
+              </button>
+              <button class="nt-btn" type="button" data-cmd="checklist" title="רשימת סימון">
+                <svg viewBox="0 0 24 24"><circle cx="6" cy="7" r="2.6"/><path d="M4.8 17l1 1 2-2.2"/><circle cx="6" cy="17" r="2.6"/><path d="M11 7h9M11 17h9"/></svg>
+              </button>
+              <button class="nt-btn" type="button" data-cmd="block" data-val="blockquote" title="ציטוט">
+                <svg viewBox="0 0 24 24"><path d="M7 7h4v5H7.5c0 2 1 3 2.5 3.5M14 7h4v5h-3.5c0 2 1 3 2.5 3.5"/></svg>
+              </button>
+              <button class="nt-btn" type="button" data-cmd="insertHorizontalRule" title="קו מפריד">
+                <svg viewBox="0 0 24 24"><path d="M4 12h16"/><path d="M8 7h8M8 17h8" class="faint"/></svg>
+              </button>
+            </div>
+            <div class="nt-group">
+              <button class="nt-btn" type="button" data-cmd="clear" title="ניקוי עיצוב">
+                <svg viewBox="0 0 24 24"><path d="M6 5h12M12 5l-3 14M15 13l5 5M20 13l-5 5"/></svg>
+              </button>
+              <button class="nt-btn" type="button" data-cmd="undo" title="ביטול פעולה (Ctrl+Z)">
+                <svg viewBox="0 0 24 24"><path d="M15 8H8.5a4.5 4.5 0 0 0 0 9H12" transform="matrix(-1 0 0 1 24 0)"/><path d="M12 5l-3 3 3 3" transform="matrix(-1 0 0 1 24 0)"/></svg>
+              </button>
+              <button class="nt-btn" type="button" data-cmd="redo" title="חזרה על פעולה (Ctrl+Y)">
+                <svg viewBox="0 0 24 24"><path d="M15 8H8.5a4.5 4.5 0 0 0 0 9H12"/><path d="M12 5l-3 3 3 3"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="note-editor" contenteditable="true" dir="rtl" spellcheck="false" data-placeholder="כתבו כאן פרטים על המשימה…"></div>
+        </div>
+      </div>
+    </section>
+  </template>
+
+  <div class="modal-backdrop" id="time-modal" hidden>
+    <div class="modal time-modal" role="dialog" aria-modal="true" aria-labelledby="time-title">
+      <div class="modal-icon time-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></div>
+      <h3 id="time-title">באיזו שעה?</h3>
+      <div class="time-field" id="time-field" dir="ltr">
+        <span class="tslot"></span><span class="tslot"></span><span class="tcolon">:</span><span class="tslot"></span><span class="tslot"></span>
+        <input id="time-input" type="text" inputmode="numeric" maxlength="8" autocomplete="off" aria-label="שעה">
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-primary" id="time-ok" type="button">שמירה</button>
+        <button class="btn btn-ghost" id="time-clear" type="button">הסרה</button>
+        <button class="btn btn-ghost" id="time-cancel" type="button">ביטול</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="reminder" id="reminder" role="alert" hidden>
+    <div class="reminder-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></div>
+    <div class="reminder-text">
+      <div class="reminder-title" id="reminder-title"></div>
+      <div class="reminder-body" id="reminder-body" dir="auto"></div>
+    </div>
+    <button class="btn btn-primary reminder-open" id="reminder-open" type="button">פתיחה</button>
+    <button class="icon-btn reminder-close" id="reminder-close" type="button" aria-label="סגירה">
+      <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite">
     <span class="toast-text" id="toast-text"></span>

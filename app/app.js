@@ -5,14 +5,70 @@
   // ------------------------------------------------------------------
   const api = window.fourToday || {
     initialData: null, systemDark: false,
-    save() {}, saveSync() {}, setTheme() {}, onNav() {},
+    save() {}, saveSync() {}, setTheme() {}, onNav() {}, notify() {}, onNotifyResult() {}, onOpenItem() {},
   };
 
   const $ = (sel, root = document) => root.querySelector(sel);
+  const IS_WEB = !!api.isWeb;
+  const isPhone = () => IS_WEB && window.matchMedia('(max-width: 760px)').matches;
+  const coarsePointer = window.matchMedia('(pointer: coarse)').matches;
+  let lastPointer = coarsePointer ? 'touch' : 'mouse';
+  window.addEventListener('pointerdown', (e) => { lastPointer = e.pointerType || 'mouse'; }, true);
+  const touchNow = () => lastPointer === 'touch';
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   function uid() {
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  }
+
+  // ------------------------------------------------------------------
+  // Time and notes helpers
+  // ------------------------------------------------------------------
+  const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const NOTE_TAGS = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'H1', 'H2', 'H3', 'P', 'DIV', 'BR', 'UL', 'OL', 'LI', 'BLOCKQUOTE', 'HR', 'SPAN', 'FONT']);
+  const NOTE_DROP = new Set(['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'IMG', 'SVG', 'LINK', 'META', 'TEMPLATE', 'VIDEO', 'AUDIO', 'CANVAS', 'FORM', 'INPUT', 'BUTTON', 'TEXTAREA', 'SELECT']);
+  const NOTE_STYLES = ['font-size', 'color', 'background-color'];
+
+  // Notes are stored as simple HTML; only plain formatting survives.
+  function sanitizeNote(html) {
+    const tpl = document.createElement('template');
+    tpl.innerHTML = String(html || '');
+    const walk = (node) => {
+      for (const child of [...node.childNodes]) {
+        if (child.nodeType === 3) continue;
+        if (child.nodeType !== 1) { child.remove(); continue; }
+        if (NOTE_DROP.has(child.tagName)) { child.remove(); continue; }
+        walk(child);
+        if (!NOTE_TAGS.has(child.tagName)) { child.replaceWith(...child.childNodes); continue; }
+        for (const attr of [...child.attributes]) {
+          const n = attr.name.toLowerCase();
+          if (n === 'style') {
+            const keep = NOTE_STYLES.map((prop) => [prop, child.style.getPropertyValue(prop)]).filter(([, v]) => v && !/url\(|expression/i.test(v));
+            child.removeAttribute('style');
+            keep.forEach(([prop, v]) => child.style.setProperty(prop, v));
+          } else if (n === 'class') {
+            const cls = [...child.classList].filter((c) => c === 'checklist' || c === 'checked');
+            child.removeAttribute('class');
+            if (cls.length) child.className = cls.join(' ');
+          } else if (child.tagName === 'FONT' && (n === 'size' || n === 'color')) {
+            // keep
+          } else if (n === 'dir' && /^(rtl|ltr|auto)$/i.test(attr.value)) {
+            // keep
+          } else {
+            child.removeAttribute(attr.name);
+          }
+        }
+      }
+    };
+    walk(tpl.content);
+    return tpl.innerHTML;
+  }
+
+  function noteHasContent(html) {
+    if (!html) return false;
+    const tpl = document.createElement('template');
+    tpl.innerHTML = html;
+    return tpl.content.textContent.trim() !== '' || !!tpl.content.querySelector('hr');
   }
 
   // ------------------------------------------------------------------
@@ -26,6 +82,11 @@
     while (seen.has(id)) id = uid();
     seen.add(id);
     const item = { id, text, done: !!x.done };
+    if (typeof x.time === 'string' && TIME_RE.test(x.time)) item.time = x.time;
+    if (typeof x.note === 'string' && x.note) {
+      const note = sanitizeNote(x.note);
+      if (noteHasContent(note)) item.note = note;
+    }
     if (withSubs) {
       item.subtasks = Array.isArray(x.subtasks)
         ? x.subtasks.map((s) => cleanItem(s, false, seen)).filter(Boolean)
@@ -62,6 +123,14 @@
     const t = findTask(owner);
     return t ? t.subtasks : null;
   }
+  function findItem(id) {
+    for (const t of state.tasks) {
+      if (t.id === id) return { item: t, parent: null };
+      const s = t.subtasks.find((x) => x.id === id);
+      if (s) return { item: s, parent: t };
+    }
+    return null;
+  }
   function syncParent(task) {
     if (task && task.subtasks.length) task.done = task.subtasks.every((s) => s.done);
   }
@@ -80,6 +149,10 @@
   const btnForward = $('#btn-forward');
   const toast = $('#toast');
   const modal = $('#modal');
+  const timeModal = $('#time-modal');
+  const timeInput = $('#time-input');
+  const timeField = $('#time-field');
+  const noteTpl = $('#note-template');
   const cel = $('#celebration');
 
   // ------------------------------------------------------------------
@@ -92,12 +165,22 @@
   let anchor = null;
   let editing = null;
   let suppressClick = false;
+  let skipTapClick = false;
   let drag = null;
 
-  const isTaskView = () => current.key !== 'main';
+  const isNoteView = () => current.key.startsWith('note:');
+  const isTaskView = () => current.key !== 'main' && !isNoteView();
   const currentOwner = () => (isTaskView() ? current.key : null);
   const currentList = () => listOf(currentOwner()) || [];
-  const isValidKey = (k) => k === 'main' || !!findTask(k);
+  const isValidKey = (k) => k === 'main' || (k.startsWith('note:') ? !!findItem(k.slice(5)) : !!findTask(k));
+  function activeTaskId() {
+    if (isTaskView()) return current.key;
+    if (isNoteView()) {
+      const f = findItem(current.key.slice(5));
+      if (f) return f.parent ? f.parent.id : f.item.id;
+    }
+    return null;
+  }
 
   // ------------------------------------------------------------------
   // Rendering
@@ -123,14 +206,15 @@
   const CHECK_SVG = '<svg viewBox="0 0 24 24"><path d="M6 12.5l4 4 8-8.5"/></svg>';
 
   function renderSidebar() {
-    sidebar.classList.toggle('collapsed', state.settings.sidebarCollapsed);
+    sidebar.classList.toggle('collapsed', state.settings.sidebarCollapsed && !isPhone());
     $('#btn-sidebar').title = state.settings.sidebarCollapsed ? 'הרחבת התפריט' : 'כיווץ התפריט';
     sideHome.classList.toggle('active', current.key === 'main');
     $('#side-count').textContent = String(state.tasks.length);
     const frag = document.createDocumentFragment();
+    const activeId = activeTaskId();
     state.tasks.forEach((t) => {
       const li = document.createElement('li');
-      li.className = 'side-item' + (t.done ? ' done' : '') + (current.key === t.id ? ' active' : '');
+      li.className = 'side-item' + (t.done ? ' done' : '') + (activeId === t.id ? ' active' : '');
       li.dataset.id = t.id;
       li.title = t.text;
       const dot = document.createElement('span');
@@ -169,6 +253,13 @@
     li.querySelector('.check').setAttribute('aria-checked', String(item.done));
     const textEl = li.querySelector('.task-text');
     if (textEl.textContent !== item.text) textEl.textContent = item.text;
+    const tb = li.querySelector('.row-time');
+    tb.classList.toggle('has-value', !!item.time);
+    tb.querySelector('.time-text').textContent = item.time || '';
+    tb.title = item.time ? `שעה: ${item.time}` : 'הוספת שעה';
+    const nb = li.querySelector('.row-note');
+    nb.classList.toggle('has-value', !!item.note);
+    nb.title = item.note ? 'פתיחת ההערות' : 'הוספת הערות';
     const prog = li.querySelector('.sub-progress');
     if (item.subtasks && item.subtasks.length) {
       const d = item.subtasks.filter((s) => s.done).length;
@@ -237,6 +328,8 @@
   function renderView(opts = {}) {
     const el = current.el;
     if (!el) return;
+    if (isNoteView()) { renderNoteView(); return; }
+    updateComposerTools(el);
     let list;
     if (isTaskView()) {
       const task = findTask(current.key);
@@ -316,12 +409,14 @@
     if (!text) {
       shake(el.querySelector('.input-row'));
       input.focus();
-      return;
+      return null;
     }
     const owner = currentOwner();
     const list = listOf(owner);
-    if (!list) return;
+    if (!list) return null;
     const item = owner ? { id: uid(), text, done: false } : { id: uid(), text, done: false, subtasks: [] };
+    if (el._pendingTime) item.time = el._pendingTime;
+    el._pendingTime = null;
     list.push(item);
     if (owner) syncParent(findTask(owner));
     input.value = '';
@@ -331,6 +426,7 @@
     commit();
     const li = el.querySelector(`.task[data-id="${item.id}"]`);
     if (li) li.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
+    return item;
   }
 
   function itemOf(id) {
@@ -502,6 +598,13 @@
 
   // ---------------- selection ----------------
   function selectClick(id, e) {
+    // On a touch screen each tap adds or removes a task from the selection.
+    if (touchNow() && !e.shiftKey && !(e.ctrlKey || e.metaKey)) {
+      if (selection.has(id)) selection.delete(id); else selection.add(id);
+      anchor = id;
+      renderView();
+      return;
+    }
     const ids = currentList().map((x) => x.id);
     if (e.shiftKey && anchor && ids.includes(anchor)) {
       const a = ids.indexOf(anchor);
@@ -555,6 +658,8 @@
   }
 
   function focusInput() {
+    if (isNoteView()) { focusEditor(); return; }
+    if (touchNow()) return; // no keyboard popping up on phones
     const input = current.el && current.el.querySelector('.new-input');
     if (input) input.focus({ preventScroll: true });
   }
@@ -712,10 +817,300 @@
     }
   }
 
+
+  // ------------------------------------------------------------------
+  // Time picker: four digits typed in one go, the ":" is added by itself
+  // ------------------------------------------------------------------
+  let timeResolve = null;
+  const timeSlots = [...timeField.querySelectorAll('.tslot')];
+
+  // Turns whatever was typed into up to 4 valid digits (HHMM). "9" becomes "09", "25" becomes "02:5".
+  function normalizeTime(raw) {
+    let out = '';
+    let rejected = false;
+    for (const ch of String(raw).replace(/\D/g, '')) {
+      if (out.length >= 4) { rejected = true; break; }
+      if (out.length === 0) out = ch > '2' ? '0' + ch : ch;
+      else if (out.length === 1) out = out === '2' && ch > '3' ? '0' + out + ch : out + ch;
+      else if (out.length === 2) { if (ch > '5') rejected = true; else out += ch; }
+      else out += ch;
+    }
+    return { digits: out.slice(0, 4), rejected };
+  }
+
+  function digitsToTime(d) {
+    if (!d) return null;
+    if (d.length <= 2) return d.padStart(2, '0') + ':00';
+    if (d.length === 3) return d.slice(0, 2) + ':' + d[2] + '0';
+    return d.slice(0, 2) + ':' + d.slice(2, 4);
+  }
+
+  function renderTimeSlots() {
+    const d = timeInput.value;
+    const focused = document.activeElement === timeInput;
+    const allSel = focused && d.length > 0 && timeInput.selectionStart === 0 && timeInput.selectionEnd === d.length;
+    timeSlots.forEach((slot, i) => {
+      slot.textContent = d[i] || '0';
+      slot.classList.toggle('filled', i < d.length);
+      slot.classList.toggle('active', focused && !allSel && i === Math.min(d.length, 3) && d.length < 4);
+    });
+    timeField.classList.toggle('all-selected', allSel);
+    timeField.classList.toggle('complete', d.length === 4);
+  }
+
+  timeInput.addEventListener('input', () => {
+    const { digits, rejected } = normalizeTime(timeInput.value);
+    timeInput.value = digits;
+    timeInput.setSelectionRange(digits.length, digits.length);
+    if (rejected) shake(timeField);
+    renderTimeSlots();
+  });
+  ['focus', 'blur', 'select', 'keyup'].forEach((ev) => timeInput.addEventListener(ev, renderTimeSlots));
+  timeInput.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    timeInput.focus();
+    timeInput.select();
+    renderTimeSlots();
+  });
+
+  function openTimePicker(initial) {
+    return new Promise((resolve) => {
+      if (timeResolve) timeResolve(null);
+      timeInput.value = initial ? initial.replace(':', '') : '';
+      $('#time-clear').hidden = !initial;
+      timeModal.hidden = false;
+      const prev = document.activeElement;
+      timeInput.focus();
+      timeInput.select();
+      renderTimeSlots();
+      const done = (val) => {
+        timeModal.hidden = true;
+        timeResolve = null;
+        $('#time-ok').onclick = null;
+        $('#time-clear').onclick = null;
+        $('#time-cancel').onclick = null;
+        timeModal.onclick = null;
+        if (prev && prev.focus && document.contains(prev)) prev.focus({ preventScroll: true });
+        resolve(val);
+      };
+      timeResolve = done;
+      $('#time-ok').onclick = saveTime;
+      $('#time-clear').onclick = () => done({ action: 'clear' });
+      $('#time-cancel').onclick = () => done(null);
+      timeModal.onclick = (e) => { if (e.target === timeModal) done(null); };
+    });
+  }
+
+  function saveTime() {
+    if (!timeResolve) return;
+    const t = digitsToTime(timeInput.value);
+    timeResolve(t ? { action: 'save', time: t } : { action: 'clear' });
+  }
+
+  async function editTime(id) {
+    if (editing) editing.finish(true);
+    const f = findItem(id);
+    if (!f) return;
+    const r = await openTimePicker(f.item.time || '');
+    const f2 = findItem(id);
+    if (!r || !f2) return;
+    if (r.action === 'clear') delete f2.item.time;
+    else f2.item.time = r.time;
+    if (r.action === 'save' && api.requestNotifyPermission) api.requestNotifyPermission();
+    Sounds.play('time');
+    commit();
+  }
+
+  function updateComposerTools(el) {
+    const b = el.querySelector('.btn-time');
+    if (!b) return;
+    b.classList.toggle('has-value', !!el._pendingTime);
+    b.querySelector('.time-text').textContent = el._pendingTime || '';
+    b.title = el._pendingTime ? `שעה: ${el._pendingTime}` : 'שעה';
+  }
+
+  // ------------------------------------------------------------------
+  // Notes page
+  // ------------------------------------------------------------------
+  let noteTimer = 0;
+  try { document.execCommand('defaultParagraphSeparator', false, 'p'); } catch (_) { /* optional */ }
+
+  function noteEditor() {
+    return isNoteView() && current.el ? current.el.querySelector('.note-editor') : null;
+  }
+
+  function buildNoteView(key) {
+    const id = key.slice(5);
+    const el = noteTpl.content.firstElementChild.cloneNode(true);
+    el.dataset.key = key;
+    const ed = el.querySelector('.note-editor');
+    const f = findItem(id);
+    ed.innerHTML = f && f.item.note ? sanitizeNote(f.item.note) : '';
+    ed.addEventListener('input', () => { fixHeadings(ed); scheduleNoteSave(); updateToolbarState(); });
+    ed.addEventListener('paste', (e) => {
+      e.preventDefault();
+      const text = (e.clipboardData && e.clipboardData.getData('text/plain')) || '';
+      document.execCommand('insertText', false, text);
+    });
+    ed.addEventListener('click', (e) => {
+      const li = e.target.closest && e.target.closest('ul.checklist > li');
+      if (!li || !ed.contains(li)) return;
+      const r = li.getBoundingClientRect();
+      if (e.clientX >= r.right - 32) {
+        li.classList.toggle('checked');
+        Sounds.play(li.classList.contains('checked') ? 'check' : 'uncheck');
+        scheduleNoteSave();
+      }
+    });
+    const bar = el.querySelector('.note-toolbar');
+    bar.addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
+    bar.addEventListener('click', (e) => {
+      const btn = e.target.closest('.nt-btn');
+      if (btn) applyNoteCommand(btn.dataset.cmd, btn.dataset.val);
+    });
+    el.querySelector('.crumb').addEventListener('click', () => {
+      const f2 = findItem(id);
+      navigate(f2 && f2.parent ? f2.parent.id : 'main', 'back');
+    });
+    el.querySelector('.note-time').addEventListener('click', () => editTime(id));
+    return el;
+  }
+
+  function renderNoteView() {
+    const f = findItem(current.key.slice(5));
+    if (!f) { navigate('main', 'back', true); return; }
+    const el = current.el;
+    const title = el.querySelector('.view-title');
+    if (title.textContent !== f.item.text) title.textContent = f.item.text;
+    title.classList.toggle('done', f.item.done);
+    el.querySelector('.crumb-label').textContent = f.parent ? f.parent.text : 'כל המשימות';
+    const tb = el.querySelector('.note-time');
+    tb.classList.toggle('has-value', !!f.item.time);
+    tb.querySelector('.time-text').textContent = f.item.time || '';
+    tb.title = f.item.time ? `שעה: ${f.item.time}` : 'הוספת שעה';
+  }
+
+  // After bold is switched off the browser keeps typing in "normal weight"; headings must stay bold.
+  function fixHeadings(ed) {
+    ed.querySelectorAll('h1 [style*="font-weight"], h2 [style*="font-weight"], h3 [style*="font-weight"]').forEach((n) => {
+      n.style.removeProperty('font-weight');
+      if (!n.getAttribute('style')) n.removeAttribute('style');
+    });
+  }
+
+  function focusEditor() {
+    const ed = noteEditor();
+    if (!ed || document.activeElement === ed) return;
+    ed.focus({ preventScroll: true });
+    const range = document.createRange();
+    range.selectNodeContents(ed);
+    range.collapse(false);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+
+  function selectionInside(ed) {
+    const sel = window.getSelection();
+    return sel && sel.rangeCount && ed.contains(sel.anchorNode);
+  }
+
+  function closestInEditor(tag) {
+    const ed = noteEditor();
+    let n = window.getSelection().anchorNode;
+    while (n && n !== ed) {
+      if (n.nodeType === 1 && n.tagName === tag) return n;
+      n = n.parentNode;
+    }
+    return null;
+  }
+
+  function applyNoteCommand(cmd, val) {
+    const ed = noteEditor();
+    if (!ed) return;
+    if (!selectionInside(ed)) focusEditor();
+    else ed.focus({ preventScroll: true });
+    const withCss = (fn) => {
+      document.execCommand('styleWithCSS', false, true);
+      fn();
+      document.execCommand('styleWithCSS', false, false);
+    };
+    switch (cmd) {
+      case 'block': {
+        const curBlock = String(document.queryCommandValue('formatBlock') || '').toLowerCase();
+        document.execCommand('formatBlock', false, curBlock === val && val !== 'p' ? 'p' : val);
+        fixHeadings(ed);
+        break;
+      }
+      case 'size': withCss(() => document.execCommand('fontSize', false, val)); break;
+      case 'color': withCss(() => document.execCommand('foreColor', false, val)); break;
+      case 'highlight': withCss(() => document.execCommand('hiliteColor', false, val)); break;
+      case 'checklist': {
+        const li = closestInEditor('LI');
+        if (li && li.parentElement.classList.contains('checklist')) {
+          document.execCommand('insertUnorderedList');
+        } else {
+          if (!li || li.parentElement.tagName !== 'UL') document.execCommand('insertUnorderedList');
+          const li2 = closestInEditor('LI');
+          if (li2) li2.parentElement.classList.add('checklist');
+        }
+        break;
+      }
+      case 'clear':
+        document.execCommand('removeFormat');
+        document.execCommand('formatBlock', false, 'p');
+        break;
+      default:
+        document.execCommand(cmd);
+    }
+    scheduleNoteSave();
+    updateToolbarState();
+  }
+
+  function updateToolbarState() {
+    const ed = noteEditor();
+    if (!ed) return;
+    const inside = selectionInside(ed);
+    const block = inside ? String(document.queryCommandValue('formatBlock') || '').toLowerCase() : '';
+    const inChecklist = inside && !!(closestInEditor('LI') && closestInEditor('LI').parentElement.classList.contains('checklist'));
+    current.el.querySelectorAll('.nt-btn').forEach((b) => {
+      const c = b.dataset.cmd;
+      let on = false;
+      if (inside) {
+        if (['bold', 'italic', 'underline', 'strikeThrough'].includes(c)) on = document.queryCommandState(c);
+        else if (c === 'insertUnorderedList') on = document.queryCommandState(c) && !inChecklist;
+        else if (c === 'insertOrderedList') on = document.queryCommandState(c);
+        else if (c === 'checklist') on = inChecklist;
+        else if (c === 'block') on = block === b.dataset.val;
+      }
+      b.classList.toggle('on', on);
+    });
+  }
+  document.addEventListener('selectionchange', () => { if (isNoteView()) updateToolbarState(); });
+
+  function scheduleNoteSave() {
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(flushNote, 350);
+  }
+
+  function flushNote() {
+    clearTimeout(noteTimer);
+    const ed = noteEditor();
+    if (!ed) return;
+    const f = findItem(current.key.slice(5));
+    if (!f) return;
+    const html = sanitizeNote(ed.innerHTML);
+    const val = noteHasContent(html) ? html : '';
+    if ((f.item.note || '') === val) return;
+    if (val) f.item.note = val; else delete f.item.note;
+    save();
+  }
+
   // ------------------------------------------------------------------
   // Views and navigation
   // ------------------------------------------------------------------
   function buildView(key) {
+    if (key.startsWith('note:')) return buildNoteView(key);
     const el = viewTpl.content.firstElementChild.cloneNode(true);
     el.dataset.key = key;
     const sub = key !== 'main';
@@ -735,6 +1130,20 @@
     input.addEventListener('blur', () => { if (!input.value) input.dataset.dirty = ''; });
 
     el.querySelector('.btn-add').addEventListener('click', addFromInput);
+    el.querySelector('.btn-time').addEventListener('click', async () => {
+      const r = await openTimePicker(el._pendingTime || '');
+      if (r) {
+        el._pendingTime = r.action === 'save' ? r.time : null;
+        if (r.action === 'save' && api.requestNotifyPermission) api.requestNotifyPermission();
+        Sounds.play('time');
+        updateComposerTools(el);
+      }
+      input.focus();
+    });
+    el.querySelector('.btn-note').addEventListener('click', () => {
+      const item = addFromInput();
+      if (item) navigate('note:' + item.id, 'forward');
+    });
     el.querySelector('.btn-delete').addEventListener('click', deleteSelected);
     el.querySelector('.btn-select-all').addEventListener('click', selectAll);
     el.querySelector('.btn-clear').addEventListener('click', clearCompleted);
@@ -746,14 +1155,36 @@
     ul.addEventListener('click', (e) => {
       const li = e.target.closest('.task');
       if (!li || li.classList.contains('leaving')) return;
+      if (skipTapClick) { skipTapClick = false; return; }
       const id = li.dataset.id;
       if (e.target.closest('.check')) { toggleItem(id); return; }
       if (e.target.closest('.row-edit')) { startEdit(id); return; }
       if (e.target.closest('.row-open')) { navigate(id, 'forward'); return; }
+      if (e.target.closest('.row-time')) { editTime(id); return; }
+      if (e.target.closest('.row-note')) { navigate('note:' + id, 'forward'); return; }
       if (e.target.closest('input') || suppressClick) return;
       selectClick(id, e);
     });
+    // Double-tap on a touch screen = double-click.
+    let lastTap = { id: null, t: 0, x: 0, y: 0 };
+    ul.addEventListener('pointerup', (e) => {
+      if (e.pointerType !== 'touch' || drag || suppressClick) return;
+      const li = e.target.closest('.task');
+      if (!li || li.classList.contains('leaving') || e.target.closest('button, input, .grip')) return;
+      const now = performance.now();
+      const id = li.dataset.id;
+      const isDouble = lastTap.id === id && now - lastTap.t < 400 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30;
+      if (isDouble) {
+        lastTap = { id: null, t: 0, x: 0, y: 0 };
+        skipTapClick = true;
+        setTimeout(() => { skipTapClick = false; }, 500);
+        if (isTaskView()) startEdit(id); else navigate(id, 'forward');
+      } else {
+        lastTap = { id, t: now, x: e.clientX, y: e.clientY };
+      }
+    });
     ul.addEventListener('dblclick', (e) => {
+      if (touchNow()) return;
       const li = e.target.closest('.task');
       if (!li || li.classList.contains('leaving') || e.target.closest('button, input')) return;
       if (isTaskView()) startEdit(li.dataset.id);
@@ -764,6 +1195,8 @@
       const li = e.target.closest('.task');
       if (!li || li.classList.contains('editing') || li.classList.contains('leaving')) return;
       if (e.target.closest('button, input')) return;
+      // With a finger, dragging starts only from the handle, so the list can still scroll.
+      if (e.pointerType === 'touch' && !e.target.closest('.grip')) return;
       const sx = e.clientX;
       const sy = e.clientY;
       let started = false;
@@ -797,6 +1230,9 @@
   }
 
   function showView(key, direction) {
+    flushNote();
+    document.body.dataset.view = key === 'main' ? 'main' : (key.startsWith('note:') ? 'note' : 'task');
+    closeDrawer();
     if (editing) editing.finish(true);
     const old = current.el;
     const el = buildView(key);
@@ -827,7 +1263,8 @@
   }
 
   function navigate(key, direction, replace) {
-    if (!isValidKey(key) || key === current.key) return;
+    if (!isValidKey(key) || key === current.key) { closeDrawer(); return; }
+    if (IS_WEB && window.history.state && window.history.state.fourtoday === 'base') window.history.pushState({ fourtoday: 'guard' }, '');
     if (replace) history[hIndex] = key;
     else {
       history = history.slice(0, hIndex + 1);
@@ -870,7 +1307,7 @@
     if (lastNav.dir === dir && lastNav.src !== src && now - lastNav.t < 400) return;
     lastNav = { dir, src, t: now };
     if (celebrating) closeCelebration();
-    if (!modal.hidden) return;
+    if (!modal.hidden || !timeModal.hidden) return;
     if (dir === 'back') goBack(); else goForward();
   }
 
@@ -937,6 +1374,7 @@
     if (!state.settings.muted) Sounds.play('check');
   });
   $('#btn-sidebar').addEventListener('click', () => {
+    if (isPhone()) { closeDrawer(); return; }
     state.settings.sidebarCollapsed = !state.settings.sidebarCollapsed;
     save();
     renderSidebar();
@@ -966,6 +1404,11 @@
   document.addEventListener('keydown', (e) => {
     const ctrl = e.ctrlKey || e.metaKey;
 
+    if (!timeModal.hidden) {
+      if (e.key === 'Escape') { e.preventDefault(); timeResolve && timeResolve(null); }
+      else if (e.key === 'Enter') { e.preventDefault(); saveTime(); }
+      return;
+    }
     if (!modal.hidden) {
       if (e.key === 'Escape') { e.preventDefault(); modalResolve && modalResolve(false); }
       else if (e.key === 'Enter') { e.preventDefault(); modalResolve && modalResolve(true); }
@@ -992,6 +1435,10 @@
     if (e.key === 'BrowserForward') { e.preventDefault(); navCommand('forward', 'key'); return; }
 
     if (isTextField(t)) return;
+    if (isNoteView()) {
+      if (e.key.length === 1 && !ctrl && !e.altKey) focusEditor();
+      return;
+    }
 
     if (ctrl && e.code === 'KeyA') { e.preventDefault(); selectAll(); return; }
     if (e.key === 'Delete') { e.preventDefault(); deleteSelected(); return; }
@@ -1027,9 +1474,107 @@
   window.addEventListener('drop', (e) => e.preventDefault());
 
   window.addEventListener('beforeunload', () => {
+    flushNote();
     if (editing) editing.finish(true);
     api.saveSync(serialize());
   });
+
+  // ------------------------------------------------------------------
+  // Reminders: while the app is open, a Windows alert pops up when a task's time arrives
+  // ------------------------------------------------------------------
+  const reminded = new Set();
+  const reminderLog = [];
+  const pad2 = (n) => String(n).padStart(2, '0');
+
+  function checkReminders(now = new Date()) {
+    const hhmm = pad2(now.getHours()) + ':' + pad2(now.getMinutes());
+    const day = now.getFullYear() + '-' + (now.getMonth() + 1) + '-' + now.getDate();
+    const visit = (item, parent) => {
+      if (!item.time || item.done || item.time !== hhmm) return;
+      const key = item.id + '|' + day + '|' + item.time;
+      if (reminded.has(key)) return;
+      reminded.add(key);
+      const body = `יש לך עכשיו ${item.text}!` + (parent ? `\n(${parent.text})` : '');
+      reminderLog.push({ id: item.id, title: `⏰ ${item.time}`, body, result: null });
+      Sounds.play('remind');
+      if (IS_WEB) showReminderBanner(item, parent);
+      api.notify({ id: item.id, title: `⏰ ${item.time}`, body, silent: state.settings.muted });
+    };
+    state.tasks.forEach((t) => {
+      visit(t, null);
+      t.subtasks.forEach((s) => visit(s, t));
+    });
+  }
+
+  api.onNotifyResult((r) => {
+    const entry = [...reminderLog].reverse().find((x) => x.id === r.id && !x.result);
+    if (entry) entry.result = r;
+  });
+
+  // Clicking the alert opens the list that holds the task, with the task selected.
+  function revealItem(id) {
+    const f = findItem(id);
+    if (!f) return;
+    const key = f.parent ? f.parent.id : 'main';
+    if (current.key !== key) navigate(key, key === 'main' ? 'back' : 'forward');
+    selection.clear();
+    selection.add(id);
+    anchor = id;
+    renderView();
+    const li = current.el.querySelector(`.task[data-id="${id}"]`);
+    if (li) {
+      li.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      if (!reduceMotion) li.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.03)' }, { transform: 'scale(1)' }], { duration: 500, iterations: 2 });
+    }
+  }
+  api.onOpenItem(revealItem);
+
+  // Phone version: a banner inside the app when a task's time arrives.
+  let reminderTimer = 0;
+  let reminderId = null;
+  function showReminderBanner(item, parent) {
+    const el = $('#reminder');
+    $('#reminder-title').textContent = `⏰ ${item.time}` + (parent ? ` · ${parent.text}` : '');
+    $('#reminder-body').textContent = `יש לך עכשיו ${item.text}!`;
+    reminderId = item.id;
+    el.hidden = false;
+    el.classList.remove('show');
+    void el.offsetWidth;
+    el.classList.add('show');
+    clearTimeout(reminderTimer);
+    reminderTimer = setTimeout(hideReminderBanner, 60000);
+  }
+  function hideReminderBanner() {
+    const el = $('#reminder');
+    clearTimeout(reminderTimer);
+    el.classList.remove('show');
+    setTimeout(() => { if (!el.classList.contains('show')) el.hidden = true; }, 450);
+  }
+  $('#reminder-open').addEventListener('click', () => { const id = reminderId; hideReminderBanner(); revealItem(id); });
+  $('#reminder-close').addEventListener('click', hideReminderBanner);
+
+  // Phone version: the side menu slides in from the right.
+  function openDrawer() { document.body.classList.add('drawer-open'); }
+  function closeDrawer() { document.body.classList.remove('drawer-open'); }
+  $('#btn-menu').addEventListener('click', () => {
+    if (document.body.classList.contains('drawer-open')) closeDrawer(); else openDrawer();
+  });
+  $('#drawer-backdrop').addEventListener('click', closeDrawer);
+  window.addEventListener('resize', () => { renderSidebar(); if (!isPhone()) closeDrawer(); });
+
+  // Phone version: the phone's own Back button (Android) goes back inside the app.
+  if (IS_WEB) {
+    window.history.replaceState({ fourtoday: 'base' }, '');
+    window.history.pushState({ fourtoday: 'guard' }, '');
+    window.addEventListener('popstate', () => {
+      const guard = () => window.history.pushState({ fourtoday: 'guard' }, '');
+      if (document.body.classList.contains('drawer-open')) { closeDrawer(); guard(); return; }
+      if (!timeModal.hidden) { timeResolve && timeResolve(null); guard(); return; }
+      if (!modal.hidden) { modalResolve && modalResolve(false); guard(); return; }
+      if (celebrating) { closeCelebration(); guard(); return; }
+      if (findStep(-1) >= 0) { goBack(); guard(); }
+    });
+  }
 
   // ------------------------------------------------------------------
   // Start
@@ -1038,6 +1583,8 @@
   applySound();
   renderDate();
   setInterval(renderDate, 30000);
+  setInterval(() => checkReminders(), 10000);
+  setTimeout(() => checkReminders(), 1500);
   showView('main', null);
 
   // Read-only hooks used by the automated tests.
@@ -1048,5 +1595,8 @@
     selection: () => [...selection],
     sounds: () => Sounds.log.slice(),
     celebrating: () => celebrating,
+    reminders: () => JSON.parse(JSON.stringify(reminderLog)),
+    checkRemindersAt: (iso) => checkReminders(new Date(iso)),
+    noteHTML: () => { const ed = noteEditor(); return ed ? ed.innerHTML : null; },
   };
 })();

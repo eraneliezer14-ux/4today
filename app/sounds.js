@@ -88,6 +88,17 @@
       tone(500, 0, 0.12, { type: 'triangle', to: 760, slide: 0.1, gain: 0.2 });
       tone(1000, 0.08, 0.14, { type: 'sine', gain: 0.12 });
     },
+    // Friendly "ding-dong" when a task's time arrives.
+    remind() {
+      tone(1046.5, 0, 0.45, { type: 'triangle', gain: 0.28 });
+      tone(784, 0.28, 0.6, { type: 'triangle', gain: 0.26 });
+      tone(2093, 0, 0.2, { type: 'sine', gain: 0.05 });
+    },
+    // Two soft clock ticks when a time is set.
+    time() {
+      tone(1500, 0, 0.05, { type: 'sine', gain: 0.12 });
+      tone(1150, 0.09, 0.07, { type: 'sine', gain: 0.12 });
+    },
     // Little tick when a dragged task is dropped.
     drop() {
       tone(700, 0, 0.06, { type: 'square', gain: 0.05 });
@@ -114,6 +125,15 @@
       try { library[name](); } catch (_) { /* sound is optional */ }
     },
     setMuted(v) { muted = !!v; },
+    // Phones only allow sound after a touch: start the audio on the first tap.
+    unlock() {
+      const c = audio();
+      const buf = c.createBuffer(1, 1, 22050);
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      src.connect(c.destination);
+      src.start(0);
+    },
     get muted() { return muted; },
     log,
   };

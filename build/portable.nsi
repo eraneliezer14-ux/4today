@@ -14,11 +14,18 @@ RequestExecutionLevel ${REQUEST_EXECUTION_LEVEL}
 !define RUNTIME_ROOT "$LOCALAPPDATA\4today-runtime"
 
 Var ready
+Var splash
 
 Function .onInit
   !insertmacro check64BitAndSetRegView
   StrCpy $INSTDIR "${RUNTIME_ROOT}\${UNPACK_DIR_NAME}"
   StrCpy $ready "0"
+  StrCpy $splash "0"
+  # automated tests: no splash picture on the person's screen
+  ReadEnvStr $R4 FOURTODAY_TEST_SCREEN
+  ${If} $R4 != ""
+    SetSilent silent
+  ${EndIf}
   ${If} ${FileExists} "$INSTDIR\ready.txt"
   ${AndIf} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
   ${AndIf} ${FileExists} "$INSTDIR\resources\app.asar"
@@ -33,6 +40,7 @@ Function .onGUIInit
     File /oname=$PLUGINSDIR\splash.bmp "${SPLASH_IMAGE}"
     BgImage::SetBg $PLUGINSDIR\splash.bmp
     BgImage::Redraw
+    StrCpy $splash "1"
   !endif
 FunctionEnd
 
@@ -60,13 +68,18 @@ Section
       FileWrite $R7 "ok"
       FileClose $R7
 
-      # Remove folders left by older versions (ones in use are simply skipped).
+      # Remove folders left by older versions. A folder that is still in use (that version is open) cannot be
+      # renamed, so it is left alone and removed on a later start.
       FindFirst $R5 $R6 "${RUNTIME_ROOT}\*"
       ${DoWhile} $R6 != ""
         ${If} $R6 != "."
         ${AndIf} $R6 != ".."
         ${AndIf} $R6 != "${UNPACK_DIR_NAME}"
-          RMDir /r "${RUNTIME_ROOT}\$R6"
+          ClearErrors
+          Rename "${RUNTIME_ROOT}\$R6" "${RUNTIME_ROOT}\old-$R6"
+          ${IfNot} ${Errors}
+            RMDir /r "${RUNTIME_ROOT}\old-$R6"
+          ${EndIf}
         ${EndIf}
         FindNext $R5 $R6
       ${Loop}
@@ -84,7 +97,7 @@ Section
   Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" $R0'
 
   !ifdef SPLASH_IMAGE
-    ${If} $ready != "1"
+    ${If} $splash == "1"
       # keep the splash up while the window opens
       Sleep 1800
       BgImage::Destroy

@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<style>
+  @font-face { font-family: 'Rubik'; src: url('../app/fonts/Rubik.ttf'); font-weight: 300 900; }
+  html, body { margin: 0; width: 2400px; height: 800px; overflow: hidden; background: #f7f8fc; }
+  .bg { position: absolute; inset: -120px; filter: blur(70px); }
+  .blob { position: absolute; border-radius: 50%; }
+  .b1 { width: 900px; height: 700px; left: 40px; top: -60px; background: rgba(109, 93, 252, 0.30); }
+  .b2 { width: 820px; height: 640px; right: 60px; bottom: -120px; background: rgba(34, 197, 94, 0.28); }
+  .b3 { width: 620px; height: 520px; left: 1050px; top: 520px; background: rgba(255, 181, 71, 0.22); }
+  .b4 { width: 560px; height: 460px; right: 620px; top: -160px; background: rgba(56, 189, 248, 0.18); }
+
+  /* soft, blurred task cards in the background */
+  .cards { position: absolute; inset: 0; filter: blur(9px); opacity: 0.75; }
+  .card {
+    position: absolute; height: 92px; border-radius: 26px; background: rgba(255, 255, 255, 0.9);
+    box-shadow: 0 14px 40px rgba(30, 35, 70, 0.10);
+    display: flex; align-items: center; justify-content: flex-start; padding: 0 28px; gap: 22px; box-sizing: border-box;
+  }
+  .dot { width: 42px; height: 42px; border-radius: 50%; border: 4px solid #cdd3e3; box-sizing: border-box; flex-shrink: 0; }
+  .dot.done { background: #22c55e; border-color: #22c55e; }
+  .line { height: 16px; border-radius: 8px; background: #e3e7f2; }
+  .c1 { left: 120px; top: 110px; width: 560px; transform: rotate(-4deg); }
+  .c2 { left: 70px; top: 330px; width: 500px; transform: rotate(3deg); }
+  .c3 { left: 170px; top: 560px; width: 590px; transform: rotate(-2deg); }
+  .c4 { right: 110px; top: 120px; width: 540px; transform: rotate(4deg); }
+  .c5 { right: 60px; top: 350px; width: 580px; transform: rotate(-3deg); }
+  .c6 { right: 160px; top: 580px; width: 500px; transform: rotate(2deg); }
+
+  .veil { position: absolute; inset: 0; background: radial-gradient(ellipse 900px 520px at 50% 50%, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.35) 70%, rgba(255, 255, 255, 0.1)); }
+
+  .center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .logo { width: 300px; height: 300px; filter: drop-shadow(0 26px 50px rgba(34, 197, 94, 0.45)) drop-shadow(0 6px 14px rgba(20, 60, 35, 0.2)); }
+  .name {
+    margin-top: 26px; font-family: 'Rubik'; font-weight: 800; font-size: 150px; letter-spacing: -4px; line-height: 1;
+    background: linear-gradient(135deg, #6d5dfc 10%, #22c55e 90%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    direction: ltr;
+  }
+</style>
+</head>
+<body>
+  <div class="bg">
+    <div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div><div class="blob b4"></div>
+  </div>
+  <div class="cards">
+    <div class="card c1"><span class="dot done"></span><span class="line" style="width:300px"></span></div>
+    <div class="card c2"><span class="dot"></span><span class="line" style="width:240px"></span></div>
+    <div class="card c3"><span class="dot done"></span><span class="line" style="width:340px"></span></div>
+    <div class="card c4"><span class="dot"></span><span class="line" style="width:280px"></span></div>
+    <div class="card c5"><span class="dot done"></span><span class="line" style="width:330px"></span></div>
+    <div class="card c6"><span class="dot"></span><span class="line" style="width:220px"></span></div>
+  </div>
+  <div class="veil"></div>
+  <div class="center">
+    <img class="logo" src="../app/icon.svg" alt="">
+    <div class="name">4today</div>
+  </div>
+</body>
+</html>
